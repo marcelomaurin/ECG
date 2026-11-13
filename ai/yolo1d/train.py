@@ -4,6 +4,7 @@ Calcula perdas reais de deteccao de caixas temporais, presenca de objeto (QRS) e
 """
 
 import os
+import sys
 import argparse
 import numpy as np
 import torch
@@ -11,6 +12,10 @@ import torch.nn as nn
 import torch.optim as optim
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
+
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 
 from ai.yolo1d.model import ECGYOLO1D
 from ai.yolo1d.dataset import create_synthetic_dataset

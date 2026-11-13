@@ -4,15 +4,23 @@ Calcula Precision, Recall, F1-Score e registra historico em validation/results.c
 """
 
 import os
+import sys
 import csv
 from datetime import datetime
 import numpy as np
+
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 
 
 def evaluate_detections(ground_truth_events, predicted_events, tolerance_sec=0.08):
     """
     Compara predicoes com ground truth usando uma janela temporal de tolerancia.
     """
+    if isinstance(predicted_events, dict):
+        predicted_events = predicted_events.get("events", [])
+
     tp = 0
     fp = 0
     fn = 0

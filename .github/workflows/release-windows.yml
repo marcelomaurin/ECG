@@ -34,7 +34,7 @@ jobs:
           # Set the actual packaged app version before compilation (avoid reinstall loop).
           $mainPath = 'ECG/Lazarus/main.pas'
           $code = Get-Content -LiteralPath $mainPath -Raw
-          $code = $code.Replace("UpdateProc.Parameters.Add('1.2');", "UpdateProc.Parameters.Add('$env:RELEASE_VERSION');")
+          $code = $code -replace "UpdateProc\.Parameters\.Add\('[0-9.]+'\);", "UpdateProc.Parameters.Add('$env:RELEASE_VERSION');"
           Set-Content -LiteralPath $mainPath -Value $code -Encoding UTF8
           & $laz --build-all ECG/Lazarus/ECGMonitor.lpi
           if ($LASTEXITCODE -ne 0) { throw 'Lazarus build failed' }

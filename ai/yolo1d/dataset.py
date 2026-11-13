@@ -40,19 +40,18 @@ def generate_synthetic_ecg_window(sample_rate=500, duration_sec=10, bpm=75, pvc_
 
     rr_sec = 60.0 / bpm
     current_time = 0.5 + np.random.uniform(0.0, 0.2)
-    prev_was_pvc = False
+    next_is_pvc = False
 
     while current_time < (duration_sec - 0.4):
-        if prev_was_pvc:
-            is_pvc = False
-            prev_was_pvc = False
+        is_pvc = next_is_pvc
+        if is_pvc:
+            next_is_pvc = False
             # Pausa compensatoria apos o PVC
             next_step = rr_sec * 1.38
         else:
-            is_pvc = (np.random.random() < pvc_ratio)
-            if is_pvc:
-                prev_was_pvc = True
-                # Acoplamento prematuro antes do PVC
+            next_is_pvc = (np.random.random() < pvc_ratio)
+            if next_is_pvc:
+                # Acoplamento prematuro antes do proximo batimento (PVC)
                 next_step = rr_sec * 0.62
             else:
                 next_step = rr_sec + np.random.uniform(-0.02, 0.02)

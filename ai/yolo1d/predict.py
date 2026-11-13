@@ -59,21 +59,41 @@ def load_model(weights_path=None):
 
 
 def read_exam_from_sqlite(db_path, exam_id):
-    """Le as amostras de um exame armazenadas no banco SQLite."""
+    """Le as amostras validas de um exame armazenadas no banco SQLite.
+    Rejeita janelas com lead_off, signal_invalid ou discontinuity.
+    """
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
-    cursor.execute(
-        "SELECT filtered_val FROM amostras WHERE exame_id = ? ORDER BY timestamp_us ASC",
-        (exam_id,)
-    )
+    cursor.execute("PRAGMA table_info(amostras)")
+    cols = {row[1] for row in cursor.fetchall()}
+
+    has_invalid = "signal_invalid" in cols
+    has_gap = "discontinuity" in cols
+
+    select_cols = ["filtered_val", "lead_off"]
+    if has_invalid:
+        select_cols.append("signal_invalid")
+    if has_gap:
+        select_cols.append("discontinuity")
+
+    query = f"SELECT {', '.join(select_cols)} FROM amostras WHERE exame_id = ? ORDER BY id ASC"
+    cursor.execute(query, (exam_id,))
     rows = cursor.fetchall()
     conn.close()
 
     if not rows:
         return np.array([], dtype=np.float32)
 
-    signal = np.array([r[0] for r in rows], dtype=np.float32)
-    return signal
+    values = []
+    for r in rows:
+        lead_off = r[1]
+        sig_invalid = r[2] if has_invalid else 0
+        gap = r[3] if (has_invalid and has_gap) else (r[2] if has_gap else 0)
+        if lead_off != 0 or sig_invalid != 0 or gap != 0:
+            return np.array([], dtype=np.float32)
+        values.append(r[0])
+
+    return np.array(values, dtype=np.float32)
 
 
 # ==============================================================================
@@ -83,6 +103,9 @@ def detect_raw_yolo_boxes(model, signal_5000, duration_sec=10.0, conf_thresh=0.5
     """
     Executa o modelo YOLO 1D para prever caixas temporais (delimitacao de batimentos).
     """
+    if len(signal_5000) == 0:
+        return [], np.array([], dtype=np.float32)
+
     if len(signal_5000) < 5000:
         padded = np.zeros(5000, dtype=np.float32)
         padded[:len(signal_5000)] = signal_5000
@@ -133,6 +156,15 @@ def analyze_cardiac_anomalies(raw_boxes, signal, sample_rate=500, duration_sec=1
     temporais e caracteristicas globais da janela para identificar as anomalias cardiacas.
     """
     total_len = len(signal)
+    if total_len < 100:
+        return {
+            "diagnostico": "Janela Invalida ou Insuficiente para Analise (Eletrodo solto, saturacao ou falha de transmissao)",
+            "ritmo_codigo": "Q",
+            "frequencia_cardiaca": 0,
+            "carga_arritmica_pct": 0.0,
+            "events": []
+        }
+
     signal_std = float(np.std(signal))
     
     # 1. Verifica se eh Fibrilacao Ventricular (VFib)

@@ -10,6 +10,7 @@
 #include <avr/interrupt.h>
 #include <util/atomic.h>
 #include <stdio.h>
+#include "ecglcd.h"
 
 #if !defined(__AVR_ATmega328P__) || F_CPU != 16000000UL
 #error "Select Arduino Nano / ATmega328P at 16 MHz (classic Nano)."
@@ -33,6 +34,7 @@ volatile uint8_t writeIndex = 0;
 volatile uint8_t readIndex = 0;
 volatile uint32_t sampleSequence = 0;
 volatile uint32_t droppedSamples = 0;
+ECGStatusLCD statusLCD;
 
 ISR(ADC_vect) {
   const uint16_t adc = ADC;
@@ -53,6 +55,7 @@ ISR(ADC_vect) {
 
 void sendHeader() {
   Serial.println(F("#ECG,VERSION=3,SAMPLE_RATE=500,ADC_BITS=10,VREF_MV=5000"));
+  statusLCD.report();
 }
 
 void setup() {
@@ -61,6 +64,7 @@ void setup() {
   pinMode(PIN_LO_PLUS, INPUT); // no 5 V pull-ups on AD8232 outputs
   pinMode(PIN_LO_MINUS, INPUT);
   pinMode(LED_BUILTIN, OUTPUT);
+  statusLCD.begin(); // LCD delays happen before Timer1 starts sampling.
   Serial.println(F("#START"));
   sendHeader();
 
@@ -96,6 +100,8 @@ void loop() {
   static uint8_t pendingLength = 0;
   static uint32_t lastHeaderMs = 0;
   static uint32_t lastRequestMs = 0;
+  static uint16_t latestADC = 0;
+  static uint8_t latestLeadOff = 1;
   const uint32_t now = millis();
   bool headerRequested = false;
   // Bounded receive work; '?' lets the PC reconnect without a board reset.
@@ -126,6 +132,8 @@ void loop() {
       }
     }
     if (haveFrame) {
+      latestADC = frame.adc;
+      latestLeadOff = frame.leadOff;
       pendingLength = snprintf(line, sizeof(line), "%lu,%u,%u\r\n",
         (unsigned long)frame.sequence, frame.adc, frame.leadOff);
       digitalWrite(LED_BUILTIN, frame.leadOff ? HIGH : LOW);
@@ -135,4 +143,6 @@ void loop() {
     Serial.write((const uint8_t*)line, pendingLength);
     pendingLength = 0;
   }
+  const uint8_t queued = (writeIndex - readIndex) & BUFFER_MASK;
+  statusLCD.update(now, latestADC, latestLeadOff, pendingLength == 0 && queued < 4);
 }

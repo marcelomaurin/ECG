@@ -21,12 +21,52 @@ Eletrodos: RA e LA são as entradas diferenciais; RL é o eletrodo conduzido pel
 
 ## Gravar o firmware
 
+### Display LCD 16x2 I2C
+
+O firmware inclui suporte a LCD HD44780 16x2 com adaptador PCF8574/PCF8574A, no mapeamento usado pela biblioteca `LiquidCrystal_I2C` de Martin Kubovcik / Frank de Brabander (compilacao verificada com a versao 2.0.0). A biblioteca `Wire` e fornecida pelo Arduino AVR Core. Se necessario, instale `LiquidCrystal_I2C` pelo Gerenciador de Bibliotecas da Arduino IDE.
+
+Para o Nano classico e um modulo LCD especificado para 5 V:
+
+| LCD I2C | Nano |
+|---|---|
+| GND | GND |
+| VCC | 5V |
+| SDA | A4 |
+| SCL | A5 |
+
+O AD8232 continua alimentado em **3,3 V**; a alimentacao do LCD nao muda sua ligacao. Confira a tensao nominal do seu modulo LCD. A4/A5 ficam reservados para o display, sem interferir no ECG em A0 e nos sinais LO+/LO- em D10/D11.
+
+Abra `arduino_ad8232.ino` mantendo `ecglcd.h` na mesma pasta. Em `ecglcd.h`, `ECG_LCD_ENABLED=1` ativa o display. O endereco padrao `ECG_LCD_I2C_ADDRESS=0` procura primeiro 0x27 e 0x3F, depois os outros enderecos de PCF8574 (0x20-0x27) e PCF8574A (0x38-0x3F). Se houver outros dispositivos I2C, defina o endereco conhecido do LCD explicitamente em vez de usar a busca automatica.
+
+O teste de endereco confirma apenas que o adaptador respondeu no barramento; nao identifica visualmente o LCD nem garante compatibilidade de todo backpack. A tela mostra `ECG 500Hz` na primeira linha e `ADC: nnn LO:n` na segunda. `LO:1` indica eletrodo solto; o calculo de BPM continua no computador.
+
+O monitor serial em 115200 informa um dos seguintes estados a cada cabecalho:
+
+```text
+#LCD,STATUS=ADAPTER_FOUND,ADDRESS=0x27
+#LCD,STATUS=NOT_FOUND
+#LCD,STATUS=I2C_ERROR
+#LCD,STATUS=DISABLED
+```
+
+Se nenhum endereco responder, confira alimentacao, GND comum e SDA/SCL. Se o adaptador responder mas o texto nao aparecer, ajuste o trimpot de contraste do backpack e confira se o mapeamento dele e compativel com a biblioteca. Apos corrigir uma falha ou reconectar o display, reinicie o Nano para repetir a inicializacao.
+
+A inicializacao demorada do LCD ocorre antes de iniciar o Timer1/ADC. Durante a aquisicao, o conteudo e renovado a cada 500 ms, em um comando/caractere por chamada, espacados por pelo menos 4 ms, e adiado quando a fila serial esta ocupada. Um timeout de I2C desativa as atualizacoes ate o proximo reset. Os dados permanecem a 500 Hz, protocolo v3 em 115200; mensagens `#LCD` sao comentarios ignorados pelo leitor de amostras.
+
+Compilacao com LCD: **8058 bytes de programa e 1028 bytes estaticos de RAM** no Nano ATmega328P/16 MHz. Tambem foi compilada a opcao `ECG_LCD_ENABLED=0`. Os testes simulam endereco 0x27/0x3F e alternativos, display ausente, timeout, desconexao, fila ocupada, texto de 16 colunas e rollover de `millis()`. Esses testes nao substituem a verificacao fisica do display e de perdas na placa.
+
+Referencias: [Wire e pinos I2C oficiais](https://github.com/arduino/reference-en/blob/master/Language/Functions/Communication/Wire.adoc), [biblioteca LiquidCrystal_I2C](https://github.com/markub3327/LiquidCrystal_I2C).
+
+Os testes de logica do LCD podem ser executados no Windows com `tests/run_lcd_tests.ps1`, usando MSVC/Windows SDK. Eles compilam o mesmo `ecglcd.h` do firmware com substitutos de `Wire` e `LiquidCrystal_I2C`; nao comunicam com a placa.
+
+### Enviar pela Arduino IDE
+
 1. Abra `firmware/arduino_ad8232/arduino_ad8232.ino` na Arduino IDE. O arquivo `ecg.ino` na mesma pasta é apenas uma nota de compatibilidade, sem funções duplicadas.
 2. Selecione **Arduino Nano**, **ATmega328P**, a porta COM e envie. Clones antigos podem exigir **ATmega328P (Old Bootloader)**. O programa compilado é o mesmo; muda o procedimento de upload.
 3. Feche o Monitor Serial antes de conectar o ECGMonitor. Selecione **115200 baud** na aplicação.
 4. Verifique o traçado e espere dois segundos de dados contínuos antes de iniciar uma gravação.
 
-Nenhum upload foi executado automaticamente. O arquivo HEX fornecido contém somente a aplicação, sem bootloader. Compilação verificada com Arduino AVR Core 1.8.6 e avr-gcc 7.3.0: 5.162 bytes de programa e 716 bytes estáticos de RAM.
+O arquivo `arduino_ad8232.hex` contem somente a aplicacao, sem bootloader. Compilacao verificada com Arduino AVR Core 1.8.6 e avr-gcc 7.3.0. A versao atual com LCD usa os recursos indicados acima; o firmware precisa ser enviado ao Nano para ativar essa funcionalidade.
 
 ## Aquisição
 

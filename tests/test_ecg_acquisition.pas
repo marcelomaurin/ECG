@@ -2,7 +2,7 @@ program test_ecg_acquisition;
 {$mode objfpc}{$H+}
 uses SysUtils, Math, ecgprotocol, ecgfilters, ecgdsp, ecgtypes, ecgsource, ecgsimulator, ecgdatabase;
 var P: TECGProtocol; F: TECGSerialFrame; D: TECGProcessor; R: TECGRecord;
-    I, N: Integer; T: Int64; X, V, Sum: Double;
+    I, N: Integer; T: Int64; V, Sum: Double;
     Filter: TECGBiquad; Src: TSimulatedECGSource; S: TECGSample;
     Database: TECGDatabase; Exam: Int64; Batch: array[0..2] of TECGSample;
     Values: array[0..10] of Double;

@@ -172,6 +172,7 @@ type
     FXPos: Integer;
     FPlotOriginUS: Int64;
     FHavePlot: Boolean;
+    FLastPlotValid: Boolean;
     FLastY: Integer;
     FGain: Double;
     FUpdatingSimControls: Boolean;
@@ -179,6 +180,8 @@ type
     FLastStatsTick: QWord;
     FLastSampleTick: QWord;
     FNotchBox: TCheckBox;
+    FHighPassBox: TComboBox;
+    FInvertTraceBox: TCheckBox;
 
 
     // Gravacao SQLite
@@ -197,6 +200,11 @@ type
     FYOLOSummary: TYOLO1DSummary;
 
     procedure NotchChanged(Sender: TObject);
+    procedure HighPassChanged(Sender: TObject);
+    procedure InvertTraceChanged(Sender: TObject);
+    procedure InvertTraceLabelClick(Sender: TObject);
+    function DisplayValue(Value: Double; IsSimulated: Boolean): Double;
+    function SelectedHighPassCutoff: Double;
     procedure InitBackBuffer;
     procedure InitAnalysisBuffer;
     procedure DrawGrid(ACanvas: TCanvas; AWidth, AHeight: Integer);
@@ -249,8 +257,11 @@ var
   ImgPath, DBPath, UpdateScript: String;
   UpdateProc: TProcess;
   RhythmIndex: Integer;
+  FilterPanel: TPanel;
+  FilterLabel, InvertLabel: TLabel;
 begin
   Application.OnException := @GlobalExceptionHandler;
+  Caption := Caption + ' | Filtros e polaridade';
   {$IFDEF MSWINDOWS}
   // Installs only official checksum-verified releases, after normal application exit.
   UpdateScript := ExtractFilePath(ParamStr(0)) + 'updates' + PathDelim + 'ecg_update.ps1';
@@ -266,7 +277,7 @@ begin
       UpdateProc.Parameters.Add('-File');
       UpdateProc.Parameters.Add(UpdateScript);
       UpdateProc.Parameters.Add('-CurrentVersion');
-      UpdateProc.Parameters.Add('1.2');
+      UpdateProc.Parameters.Add('1.3');
       UpdateProc.Parameters.Add('-AppPid');
       UpdateProc.Parameters.Add(IntToStr(GetProcessID));
       UpdateProc.Options := [poNoConsole];
@@ -307,8 +318,50 @@ begin
   FNotchBox.Parent := gbHardwareConfig;
   FNotchBox.SetBounds(10, 134, 300, 24);
   FNotchBox.Caption := 'Filtro de rede 60 Hz (opcional)';
+  FNotchBox.Checked := True;
   FNotchBox.Font.Color := clWhite;
   FNotchBox.OnChange := @NotchChanged;
+
+  FilterPanel := TPanel.Create(Self);
+  FilterPanel.Parent := pnStep2Center;
+  FilterPanel.SetBounds(0, pnlSimBanner.Height, pnStep2Center.Width, 36);
+  FilterPanel.Align := alTop;
+  FilterPanel.BevelOuter := bvNone;
+  FilterPanel.Color := COLOR_BG;
+  FilterLabel := TLabel.Create(Self);
+  FilterLabel.Parent := FilterPanel;
+  FilterLabel.SetBounds(12, 10, 132, 20);
+  FilterLabel.Caption := 'Filtro passa-altas:';
+  FilterLabel.Font.Color := clWhite;
+  FHighPassBox := TComboBox.Create(Self);
+  FHighPassBox.Parent := FilterPanel;
+  FHighPassBox.SetBounds(154, 6, 170, 24);
+  FHighPassBox.Style := csDropDownList;
+  FHighPassBox.Items.Add('0,5 Hz');
+  FHighPassBox.Items.Add('1 Hz (padrao)');
+  FHighPassBox.Items.Add('2 Hz');
+  FHighPassBox.ItemIndex := 1;
+  FHighPassBox.Hint := 'Atenua oscilacoes lentas. Cortes maiores tambem alteram a forma da onda.';
+  FHighPassBox.ShowHint := True;
+  FHighPassBox.OnChange := @HighPassChanged;
+  FDSP.HighPassCutoffHz := SelectedHighPassCutoff;
+  FDSP.EnableNotch := FNotchBox.Checked;
+
+  FInvertTraceBox := TCheckBox.Create(Self);
+  FInvertTraceBox.Parent := FilterPanel;
+  FInvertTraceBox.SetBounds(344, 6, 20, 24);
+  FInvertTraceBox.Caption := '';
+  FInvertTraceBox.Checked := False;
+  FInvertTraceBox.Enabled := rbSourceHardware.Checked;
+  FInvertTraceBox.Hint := 'Inverte apenas a exibicao do hardware. Amostras e calculo do BPM permanecem iguais.';
+  FInvertTraceBox.ShowHint := True;
+  FInvertTraceBox.OnChange := @InvertTraceChanged;
+  InvertLabel := TLabel.Create(Self);
+  InvertLabel.Parent := FilterPanel;
+  InvertLabel.SetBounds(370, 10, 220, 20);
+  InvertLabel.Caption := 'Inverter tracado (hardware)';
+  InvertLabel.Font.Color := clWhite;
+  InvertLabel.OnClick := @InvertTraceLabelClick;
 
   // Carrega a imagem dos 3 pontos de eletrodos na Etapa 1
   ImgPath := ExtractFilePath(ParamStr(0)) + 'img' + PathDelim + 'eletrodos_3pontos.jpg';
@@ -419,6 +472,9 @@ begin
   pnlHardwareConfig.Visible := rbSourceHardware.Checked;
   pnlSimulationConfig.Visible := rbSourceSimulation.Checked;
   pnlSimBanner.Visible := rbSourceSimulation.Checked;
+
+  if FInvertTraceBox <> nil then
+    FInvertTraceBox.Enabled := rbSourceHardware.Checked;
 
   if rbSourceHardware.Checked then
   begin
@@ -675,6 +731,47 @@ begin
   FDSP.EnableNotch := FNotchBox.Checked;
 end;
 
+function TMainForm.SelectedHighPassCutoff: Double;
+begin
+  Result := 0.5;
+  if FHighPassBox = nil then Exit;
+  case FHighPassBox.ItemIndex of
+    1: Result := 1.0;
+    2: Result := 2.0;
+  end;
+end;
+
+procedure TMainForm.HighPassChanged(Sender: TObject);
+begin
+  FDSP.HighPassCutoffHz := SelectedHighPassCutoff;
+  FHavePlot := False;
+  DrawGrid(FBackBuffer.Canvas, FBackBuffer.Width, FBackBuffer.Height);
+  PaintBoxECG.Invalidate;
+  UpdateStatsUI;
+end;
+
+function TMainForm.DisplayValue(Value: Double; IsSimulated: Boolean): Double;
+begin
+  Result := Value;
+  if not IsSimulated and (FInvertTraceBox <> nil) and FInvertTraceBox.Checked then
+    Result := -Value;
+end;
+
+procedure TMainForm.InvertTraceLabelClick(Sender: TObject);
+begin
+  if FInvertTraceBox.Enabled then
+    FInvertTraceBox.Checked := not FInvertTraceBox.Checked;
+end;
+
+procedure TMainForm.InvertTraceChanged(Sender: TObject);
+begin
+  // Display-only change: keep acquisition, filters, RR timing and stored data.
+  FHavePlot := False;
+  DrawGrid(FBackBuffer.Canvas, FBackBuffer.Width, FBackBuffer.Height);
+  PaintBoxECG.Invalidate;
+  if FRecordedCount > 0 then DrawAnalysisWaveform;
+end;
+
 procedure TMainForm.StartAcquisition;
 var
   Port: String;
@@ -706,6 +803,7 @@ begin
     FDSP.EnableNotch := FNotchBox.Checked;
   end;
 
+  FDSP.HighPassCutoffHz := SelectedHighPassCutoff;
   FCurrentSource.Start;
   if not FCurrentSource.IsRunning then
   begin
@@ -771,17 +869,18 @@ begin
   if not FHavePlot or ASample.Discontinuity then
   begin
     FPlotOriginUS := ASample.TimestampUS;
+    FLastPlotValid := False;
     FHavePlot := True; PreviousX := -1;
     DrawGrid(FBackBuffer.Canvas, FBackBuffer.Width, FBackBuffer.Height);
   end;
   // 250 pixels/s: each major 50-pixel square is 200 ms at every sample rate.
   FXPos := Trunc((ASample.TimestampUS-FPlotOriginUS) * 250.0 / 1000000.0) mod FBackBuffer.Width;
 
-  if ASample.LeadOff then
+  if ASample.LeadOff or ASample.SignalInvalid then
     TargetY := CenterY
   else
   begin
-    TargetY := CenterY - Round(ASample.FilteredValue * FGain);
+    TargetY := CenterY - Round(DisplayValue(ASample.FilteredValue, ASample.IsSimulated) * FGain);
     TargetY := EnsureRange(TargetY, 5, FBackBuffer.Height - 5);
   end;
 
@@ -808,6 +907,13 @@ begin
     Inc(EraseX, 10);
   end;
 
+  // Invalid samples leave a gap instead of drawing saturation/filter transients.
+  if ASample.SignalInvalid then
+  begin
+    FLastPlotValid := False;
+    Exit;
+  end;
+
   if ASample.LeadOff then
     FBackBuffer.Canvas.Pen.Color := COLOR_LEADS_OFF
   else
@@ -815,7 +921,7 @@ begin
 
   FBackBuffer.Canvas.Pen.Width := 2;
 
-  if (PreviousX >= 0) and (FXPos >= PreviousX) then
+  if FLastPlotValid and (PreviousX >= 0) and (FXPos >= PreviousX) then
     FBackBuffer.Canvas.Line(PreviousX, FLastY, FXPos, TargetY)
   else
     FBackBuffer.Canvas.Pixels[FXPos, TargetY] := COLOR_ECG_TRACE;
@@ -828,6 +934,7 @@ begin
   end;
 
   FLastY := TargetY;
+  FLastPlotValid := True;
 
 end;
 
@@ -844,6 +951,11 @@ begin
 
   if FCurrentSource.IsHardware and (FCurrentSource.GetSampleRate = 0) then
   begin
+    if FHavePlot then
+    begin
+      DrawGrid(FBackBuffer.Canvas, FBackBuffer.Width, FBackBuffer.Height);
+      PaintBoxECG.Invalidate;
+    end;
     FDSP.Reset; FHavePlot := False;
     if FIsRecording then FRecordedQualityOK := False;
   end;
@@ -859,6 +971,7 @@ begin
       begin
         FreeAndNil(FDSP);
         FDSP := TECGProcessor.Create(SamplesBuffer[I].SampleRateHz);
+        FDSP.HighPassCutoffHz := SelectedHighPassCutoff;
         FDSP.EnableNotch := FNotchBox.Checked;
         FHavePlot := False;
         if FIsRecording then FRecordedQualityOK := False;
@@ -940,7 +1053,9 @@ begin
   if (FCurrentSource <> nil) and FCurrentSource.IsRunning then
   begin
     StatusBar1.Panels[1].Text := FCurrentSource.GetDescription;
-    StatusBar1.Panels[0].Text := 'Grade: 200 ms / quadrado';
+    if FDSP.SignalValid then
+      StatusBar1.Panels[0].Text := 'Grade: 200 ms / quadrado'
+    else StatusBar1.Panels[0].Text := FDSP.SignalIssue;
     if FCurrentSource.IsHardware then
     begin
       if FCurrentSource.GetSampleRate = 0 then
@@ -973,7 +1088,7 @@ begin
       if GetTickCount64-FLastSampleTick>1000 then
         lblHeartStatus2.Caption := 'Sem dados: confira serial e firmware'
       else if not FDSP.SignalValid then
-        lblHeartStatus2.Caption := 'Estabilizando / confira eletrodos'
+        lblHeartStatus2.Caption := FDSP.SignalIssue
       else lblHeartStatus2.Caption := 'Aguardando batimentos...';
       lblBPMValue2.Font.Color := clYellow;
     end;
@@ -1111,6 +1226,7 @@ begin
   FRecordStartTick := GetTickCount64;
   FRecordedQualityOK := True;
   FIsRecording := True;
+  FHighPassBox.Enabled := False;
 
   btnRecordToggle.Caption := '[#] Parar Gravacao';
   btnRecordToggle.Font.Color := clMaroon;
@@ -1124,6 +1240,8 @@ var
 begin
   if not FIsRecording then Exit;
   FIsRecording := False;
+
+  FHighPassBox.Enabled := True;
 
   DurSec := (GetTickCount64 - FRecordStartTick) / 1000.0;
   AvgBPM := FDSP.CurrentBPM;
@@ -1373,12 +1491,12 @@ begin
   FAnalysisBuffer.Canvas.Pen.Width := 2;
 
   PrevX := 0;
-  PrevY := CenterY - Round(FRecordedSamples[0] * 0.4);
+  PrevY := CenterY - Round(DisplayValue(FRecordedSamples[0], FRecordedIsSimulated) * 0.4);
 
   for X := 1 to W - 1 do
   begin
     I := Min(FRecordedCount - 1, Round(X * SamplePerPixel));
-    Y := CenterY - Round(FRecordedSamples[I] * 0.4);
+    Y := CenterY - Round(DisplayValue(FRecordedSamples[I], FRecordedIsSimulated) * 0.4);
     Y := EnsureRange(Y, 10, H - 10);
     FAnalysisBuffer.Canvas.Line(PrevX, PrevY, X, Y);
     PrevX := X;

@@ -25,6 +25,23 @@ end;
 function ADCs(Count: Integer): String;
 var K: Integer;
 begin Result := ''; for K := 1 to Count do Result := Result+'512'+#13#10; end;
+function ProcessorGain(ARate, Cutoff, Hz: Double): Double;
+var Processor: TECGProcessor; K: Integer; Sample: TECGRecord; Sum: Double;
+begin
+  Processor := TECGProcessor.Create(ARate);
+  try
+    Processor.HighPassCutoffHz := Cutoff;
+    Processor.EnableLowPass := False;
+    Sum := 0;
+    for K := 0 to Round(ARate*40)-1 do
+    begin
+      Sample := Processor.ProcessSample(337+30*Sin(2*Pi*Hz*K/ARate),
+        Round(K*1000/ARate),False);
+      if K >= Round(ARate*20) then Sum := Sum+Sqr(Sample.FilteredValue);
+    end;
+    Result := Sqrt(2*Sum/(Round(ARate*40)-Round(ARate*20)))/30;
+  finally Processor.Free; end;
+end;
 begin
   Previous := Default(TECGSample);
   C := TECGRateCalibration.Create;
@@ -154,5 +171,33 @@ begin
       Check(D.SignalValid and (Abs(D.CurrentBPM-60)<=1),'Measured-rate BPM and settling');
     finally D.Free; end;
   end;
-  WriteLn('PASS: calibration, fractional rates, bursts, partial frames, lead-off, silence, drift, DSP and timestamp protocol');
+  // Test the complete configurable processor at measured and nominal rates.
+  for J := 0 to 3 do
+  begin
+    case J of 0: Rate:=160; 1: Rate:=187.5; 2: Rate:=200; else Rate:=500; end;
+    Check(Abs(ProcessorGain(Rate,0.5,0.5)-Sqrt(0.5))<0.02,'Default HP cutoff');
+    Check(Abs(ProcessorGain(Rate,1,1)-Sqrt(0.5))<0.02,'1 Hz HP cutoff');
+    Check(Abs(ProcessorGain(Rate,2,2)-Sqrt(0.5))<0.02,'2 Hz HP cutoff');
+    Check(ProcessorGain(Rate,1,0.1)<0.02,'1 Hz suppresses slow baseline drift');
+    Check(ProcessorGain(Rate,2,0.1)<0.005,'2 Hz suppresses slow baseline drift');
+    Check(ProcessorGain(Rate,2,10)>0.97,'HP preserves a 10 Hz component');
+  end;
+  D := TECGProcessor.Create(187.5);
+  try
+    for I := 0 to 500 do R:=D.ProcessSample(337,Round(I*1000/187.5),False);
+    Check(D.SignalValid,'Stable before changing cutoff');
+    D.HighPassCutoffHz:=1;
+    Check(not D.SignalValid and (D.CurrentBPM=0),'Changing cutoff clears detector and settling');
+    Check(D.SampleRate=187.5,'Changing cutoff preserves measured sample rate');
+    try
+      D.HighPassCutoffHz:=0;
+      Check(False,'Zero cutoff must be rejected');
+    except on E: EArgumentException do end;
+    try
+      D.HighPassCutoffHz:=93.75;
+      Check(False,'Nyquist cutoff must be rejected');
+    except on E: EArgumentException do end;
+    Check(D.HighPassCutoffHz=1,'Invalid cutoff leaves filter unchanged');
+  finally D.Free; end;
+  WriteLn('PASS: calibration, fractional rates, bursts, partial frames, lead-off, silence, drift, configurable high-pass, DSP and timestamp protocol');
 end.

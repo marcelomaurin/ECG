@@ -56,6 +56,8 @@ begin
       P := GetDefaultWaveParameters(R);
       P.NoiseLevel := 0;
       P.BaselineDrift := 0;
+      Peaks[R] := nil;
+      Labels[R] := nil;
       Source := TSimulatedECGSource.Create(P, 42);
       CSV := TStringList.Create;
       try
