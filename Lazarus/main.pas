@@ -544,24 +544,28 @@ begin
       FSimParams.Quality := qlExcellent;
       FSimParams.NoiseLevel := 0.01;
       FSimParams.BaselineDrift := 0.02;
+      FSimParams.EMGNoiseLevel := 0.0;
     end;
     1: // Boa
     begin
       FSimParams.Quality := qlGood;
       FSimParams.NoiseLevel := 0.05;
       FSimParams.BaselineDrift := 0.10;
+      FSimParams.EMGNoiseLevel := 0.02;
     end;
     2: // Regular
     begin
       FSimParams.Quality := qlRegular;
       FSimParams.NoiseLevel := 0.15;
       FSimParams.BaselineDrift := 0.25;
+      FSimParams.EMGNoiseLevel := 0.08;
     end;
     3: // Ruim
     begin
       FSimParams.Quality := qlPoor;
       FSimParams.NoiseLevel := 0.35;
       FSimParams.BaselineDrift := 0.50;
+      FSimParams.EMGNoiseLevel := 0.20;
     end;
   end;
 
@@ -1144,8 +1148,8 @@ begin
     ]);
     lblGTGenerated.Font.Color := clWhite;
 
-    if FSimParams.RhythmType in [rtAtrialFlutter, rtSupraventricularTachycardia,
-      rtVentricularTachycardia, rtVentricularFibrillation] then
+    if not (FSimParams.RhythmType in [rtNormal, rtSinusBradycardia, rtSinusTachycardia,
+      rtAtrialFibrillation, rtPAC, rtPVC]) then
     begin
       lblGTDetected.Caption := 'Detector atual: classificacao deste ritmo nao implementada';
       lblGTDetected.Font.Color := clYellow;
@@ -1299,8 +1303,8 @@ begin
   end;
 
   TYOLO1DDetector.FreeEventsList(FYOLOEvents);
-  if FRecordedIsSimulated and (FRecordedRhythm in [rtAtrialFlutter,
-    rtSupraventricularTachycardia, rtVentricularTachycardia, rtVentricularFibrillation]) then
+  if FRecordedIsSimulated and not (FRecordedRhythm in [rtNormal, rtSinusBradycardia,
+    rtSinusTachycardia, rtAtrialFibrillation, rtPAC, rtPVC]) then
   begin
     FillChar(FYOLOSummary, SizeOf(FYOLOSummary), 0);
     DrawAnalysisWaveform;

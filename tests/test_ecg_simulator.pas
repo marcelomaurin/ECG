@@ -106,10 +106,19 @@ begin
         MeanRR := MeanRR / High(Peaks[R]);
         if R = rtAtrialFibrillation then Check(MaxRR - MinRR > 250, 'AF must be irregular');
         if R in [rtSinusBradycardia, rtSinusTachycardia, rtAtrialFlutter,
-          rtSupraventricularTachycardia, rtVentricularTachycardia] then
+          rtSupraventricularTachycardia, rtVentricularTachycardia, rtAVBlock1,
+          rtAVBlock3, rtTorsadesDePointes, rtSTSegmentElevation, rtPacemakerVVI] then
         begin
-          Check(MaxRR - MinRR <= 2.1, 'Regular rhythm jitter');
-          Check(Abs(60000 / MeanRR - P.HeartRate) < 1, 'Rate mismatch');
+          Check(MaxRR - MinRR <= 2.1, 'Regular rhythm jitter: ' + RhythmTypeToCode(R));
+          Check(Abs(60000 / MeanRR - P.HeartRate) < 1, 'Rate mismatch: ' + RhythmTypeToCode(R));
+        end;
+        if R in [rtAVBlock2Mobitz1, rtAVBlock2Mobitz2, rtSinusPause] then
+          Check(MaxRR > 1.6 * MinRR, 'Missing dropped beat / sinus pause: ' + RhythmTypeToCode(R));
+        if R = rtVentricularBigeminy then
+        begin
+          Check(Labels[R][0] = 'N', 'Bigeminy beat 0 must be N');
+          Check(Labels[R][1] = 'V', 'Bigeminy beat 1 must be V');
+          Check(Labels[R][2] = 'N', 'Bigeminy beat 2 must be N');
         end;
         if R in [rtPVC, rtPAC] then
         begin
@@ -218,9 +227,33 @@ begin
     finally Source.Free; end;
     WriteLn('PASS threaded generation');
 
+    // Pacemaker VVI: espicula de marcapasso em -25 ms antes do pico R
+    I := Peaks[rtPacemakerVVI][2] div 2000;
+    Check(Wave[rtPacemakerVVI][I - 12] > 150, 'Missing pacemaker VVI spike');
+    // STEMI: elevacao do segmento ST em +70 ms apos o pico R
+    I := Peaks[rtSTSegmentElevation][2] div 2000;
+    Check(Wave[rtSTSegmentElevation][I + 35] > 60, 'Missing ST elevation in STEMI');
+    // BAV 1o grau: onda P prolongada (~280 ms antes do R)
+    I := Peaks[rtAVBlock1][2] div 2000;
+    Check(Wave[rtAVBlock1][I - 140] > 15, 'Missing prolonged PR in AVB1');
+    // SimulateLeadOff: verifica deteccao de eletrodo solto
+    P := GetDefaultWaveParameters(rtNormal);
+    P.SimulateLeadOff := True;
+    Source := TSimulatedECGSource.Create(P, 99);
+    try
+      N := 0;
+      for I := 0 to 5000 do
+      begin
+        S := Source.ComputeNextSample(0);
+        if S.LeadOff then Inc(N);
+      end;
+      Check(N > 100, 'SimulateLeadOff must emit LeadOff=True');
+    finally Source.Free; end;
+    WriteLn('PASS new rhythms (BAV1/2/3, Bigeminy, Torsades, STEMI, VVI, Pause) and LeadOff');
+
     DefaultFormatSettings.DecimalSeparator := ',';
     N := TECGDatasetGenerator.GenerateBatch(IncludeTrailingPathDelimiter(OutDir) + 'dataset', 1, 1.0, 500);
-    Check(N = 10, 'Dataset missing rhythms');
+    Check(N = Length(ECG_RHYTHMS), 'Dataset missing rhythms');
     CSV := TStringList.Create;
     try
       for R := Low(TECGRhythmType) to High(TECGRhythmType) do

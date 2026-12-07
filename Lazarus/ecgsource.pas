@@ -1,4 +1,4 @@
-﻿unit ecgsource;
+unit ecgsource;
 
 {$mode objfpc}{$H+}
 
@@ -20,7 +20,16 @@ type
     rtAtrialFlutter,
     rtSupraventricularTachycardia,
     rtVentricularTachycardia,
-    rtVentricularFibrillation
+    rtVentricularFibrillation,
+    rtAVBlock1,
+    rtAVBlock2Mobitz1,
+    rtAVBlock2Mobitz2,
+    rtAVBlock3,
+    rtVentricularBigeminy,
+    rtTorsadesDePointes,
+    rtSTSegmentElevation,
+    rtPacemakerVVI,
+    rtSinusPause
   );
 
   { Nivel de Qualidade de Sinal }
@@ -66,6 +75,10 @@ type
     PowerLine60Hz: Boolean;    // Ruido de rede 60 Hz
     Quality: TECGQualityLevel;
     PVCFrequency: Integer;     // Batimentos normais entre PVCs (ex: 6)
+    STElevation: Double;       // Desnivelamento do segmento ST (unidades ADC)
+    EMGNoiseLevel: Double;     // Ruido muscular de alta frequencia (0.0 a 1.0)
+    StochasticEctopy: Boolean; // Ectopias aleatorias em vez de periodicidade fixa
+    SimulateLeadOff: Boolean;  // Simula desconexao intermitente de eletrodos
   end;
 
   { Interface Comum para Aquisicao de Dados }
@@ -122,11 +135,14 @@ type
 
 const
   ECG_SAMPLE_RATE = 500;
-  // Display/export order follows the ten-rhythm reference chart.
-  ECG_RHYTHMS: array[0..9] of TECGRhythmType = (
+  // Display/export order follows the reference chart.
+  ECG_RHYTHMS: array[0..18] of TECGRhythmType = (
     rtNormal, rtSinusBradycardia, rtSinusTachycardia,
     rtAtrialFibrillation, rtAtrialFlutter, rtSupraventricularTachycardia,
-    rtPAC, rtPVC, rtVentricularTachycardia, rtVentricularFibrillation
+    rtPAC, rtPVC, rtVentricularBigeminy,
+    rtVentricularTachycardia, rtTorsadesDePointes, rtVentricularFibrillation,
+    rtAVBlock1, rtAVBlock2Mobitz1, rtAVBlock2Mobitz2, rtAVBlock3,
+    rtSTSegmentElevation, rtPacemakerVVI, rtSinusPause
   );
 
 function RhythmTypeToString(RT: TECGRhythmType): String;
@@ -148,6 +164,15 @@ begin
     rtSupraventricularTachycardia: Result := 'Taquicardia Supraventricular';
     rtVentricularTachycardia: Result := 'Taquicardia Ventricular';
     rtVentricularFibrillation: Result := 'Fibrilacao Ventricular';
+    rtAVBlock1: Result := 'Bloqueio AV 1o Grau';
+    rtAVBlock2Mobitz1: Result := 'Bloqueio AV 2o Grau (Mobitz I)';
+    rtAVBlock2Mobitz2: Result := 'Bloqueio AV 2o Grau (Mobitz II)';
+    rtAVBlock3: Result := 'Bloqueio AV Total (3o Grau)';
+    rtVentricularBigeminy: Result := 'Bigeminismo Ventricular';
+    rtTorsadesDePointes: Result := 'Torsades de Pointes';
+    rtSTSegmentElevation: Result := 'Supradesnivelamento ST (STEMI)';
+    rtPacemakerVVI: Result := 'Ritmo de Marcapasso (VVI)';
+    rtSinusPause: Result := 'Pausa Sinusal';
   else
     Result := 'Desconhecido';
   end;
@@ -166,6 +191,15 @@ begin
     rtSupraventricularTachycardia: Result := 'SVT';
     rtVentricularTachycardia: Result := 'VT';
     rtVentricularFibrillation: Result := 'VFIB';
+    rtAVBlock1: Result := 'BAV1';
+    rtAVBlock2Mobitz1: Result := 'BAV2M1';
+    rtAVBlock2Mobitz2: Result := 'BAV2M2';
+    rtAVBlock3: Result := 'BAV3';
+    rtVentricularBigeminy: Result := 'BIGEM';
+    rtTorsadesDePointes: Result := 'TDP';
+    rtSTSegmentElevation: Result := 'STEMI';
+    rtPacemakerVVI: Result := 'PACE';
+    rtSinusPause: Result := 'PAUSE';
   else
     Result := 'Q';
   end;
@@ -184,6 +218,15 @@ begin
     rtPVC: Result := 'pvc';
     rtVentricularTachycardia: Result := 'vt';
     rtVentricularFibrillation: Result := 'vfib';
+    rtAVBlock1: Result := 'av_block_1';
+    rtAVBlock2Mobitz1: Result := 'av_block_2_mobitz1';
+    rtAVBlock2Mobitz2: Result := 'av_block_2_mobitz2';
+    rtAVBlock3: Result := 'av_block_3';
+    rtVentricularBigeminy: Result := 'bigeminy';
+    rtTorsadesDePointes: Result := 'torsades';
+    rtSTSegmentElevation: Result := 'stemi';
+    rtPacemakerVVI: Result := 'pacemaker_vvi';
+    rtSinusPause: Result := 'sinus_pause';
   end;
 end;
 
