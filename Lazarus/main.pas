@@ -277,7 +277,7 @@ begin
       UpdateProc.Parameters.Add('-File');
       UpdateProc.Parameters.Add(UpdateScript);
       UpdateProc.Parameters.Add('-CurrentVersion');
-      UpdateProc.Parameters.Add('1.3');
+      UpdateProc.Parameters.Add('1.4');
       UpdateProc.Parameters.Add('-AppPid');
       UpdateProc.Parameters.Add(IntToStr(GetProcessID));
       UpdateProc.Options := [poNoConsole];
